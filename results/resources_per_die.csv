@@ -1,7 +1,7 @@
 die_type,dies_in_mesh,neighbours,method,LUT,FF,RAM32M,DSP,BRAM,CARRY4,MUXF7_8
-corner,4,2,"router + n x adapter, standalone (upper bound)",5281,7130,50,0,0,80,79
-corner,4,2,"whole die, unused ports tied off (measured)",3559,4463,50,0,0,92,46
-inner,4,3,"router + n x adapter, standalone (upper bound)",5973,7336,75,0,0,103,116
-inner,4,3,"whole die, unused ports tied off (measured)",5947,6008,75,0,0,159,67
-mesh total (8 dies),8,,sum of whole-die results,38024,41884,500,0,0,1004,452
-mesh total (8 dies),8,,"8 routers + 20 adapters, standalone (upper bound)",45016,57864,500,0,0,732,780
+corner,4,2,"router + n x adapter, standalone, summed",5797,7162,50,0,0,88,489
+corner,4,2,"whole die, unused ports tied off (measured)",3723,4485,50,0,0,100,36
+inner,4,3,"router + n x adapter, standalone, summed",6520,7384,75,0,0,115,512
+inner,4,3,"whole die, unused ports tied off (measured)",6131,6041,75,0,0,171,54
+mesh total (8 dies),8,,sum of whole-die results,39416,42104,500,0,0,1084,360
+mesh total (8 dies),8,,"8 routers + 20 adapters, standalone, summed",49268,58184,500,0,0,812,4004
