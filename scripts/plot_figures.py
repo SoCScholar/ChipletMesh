@@ -33,13 +33,15 @@ def fig5():
         g = mod[(mod.pattern == p) & (mod.drained == 1)].groupby("rate").latency.mean()
         g = g[g < 100]
         ax.plot(g.index, g.values, color=c, lw=1.0, alpha=0.8)
-        r = rtl[(rtl.pattern == p)].groupby("rate").agg(lat=("latency", "mean"), ok=("drained", "min"))
+        r = rtl[(rtl.pattern == p)].groupby("rate").agg(lat=("latency", "mean"), sd=("latency", "std"),
+                                                          ok=("drained", "min"), n=("seed", "count"))
         r = r[(r.ok == 1) & (r.lat < 100)]
-        ax.plot(r.index, r.lat, ls="none", marker=m, ms=3.5, color=c, label=name)
+        ax.errorbar(r.index, r.lat, yerr=r.sd.fillna(0), ls="none", marker=m, ms=3.5, color=c, label=name,
+                    elinewidth=0.6, capsize=1.0)
     ax.set_xlabel("Offered load (flits/node/cycle)")
     ax.set_ylabel("Average latency (cycles)")
     ax.set_ylim(0, 100); ax.set_xlim(0, 0.95)
-    ax.legend(loc="upper left", frameon=False, title="markers: RTL   lines: model", title_fontsize=7)
+    ax.legend(loc="upper left", frameon=False, title="markers: RTL, mean ± 1 s.d. of 5 seeds\nlines: model", title_fontsize=7)
     ax.set_title("Latency stays flat until saturation")
     save(fig, "fig5_latency_vs_load"); plt.close(fig)
 
@@ -57,7 +59,16 @@ def fig6():
     ax.set_xlabel("Added D2D delay per direction (cycles)")
     ax.set_ylabel("Accepted throughput\n(flits/node/cycle)")
     ax.set_xlim(-0.5, 25); ax.set_ylim(0, 0.95)
-    ax.text(0.3, 0.05, "solid: model   dashed: bound", fontsize=7, color="#6B6B6B")
+    rd_path = os.path.join(RES, "rtl_delay_sweep.csv")
+    if os.path.exists(rd_path):
+        rd = pd.read_csv(rd_path).groupby(["D", "d"]).accepted.agg(["mean", "std"]).reset_index()
+        for D in sorted(rd.D.unique()):
+            g = rd[rd.D == D].sort_values("d")
+            ax.errorbar(g.d, g["mean"], yerr=g["std"].fillna(0), ls="none", marker=mk[D], ms=4.5, mfc="white",
+                        mec=col[D], ecolor=col[D], elinewidth=0.7, capsize=1.2, zorder=5)
+        ax.text(0.3, 0.05, "lines: model (dashed: bound)   open markers: RTL", fontsize=6.5, color="#6B6B6B")
+    else:
+        ax.text(0.3, 0.05, "solid: model   dashed: bound", fontsize=7, color="#6B6B6B")
     ax.set_title("Deeper buffers hide longer D2D delay")
     save(fig, "fig6_throughput_vs_d2d_delay"); plt.close(fig)
 

@@ -56,7 +56,7 @@ head = ["die_type", "dies_in_mesh", "neighbours", "method", "LUT", "FF", "RAM32M
 for name, g in DIES.items():
     n = g["neighbours"]
     naive = {k: router[k] + n * adapter[k] for k in router}
-    rows.append([name, g["count"], n, "router + n x adapter, standalone (upper bound)"] + fields(naive))
+    rows.append([name, g["count"], n, "router + n x adapter, standalone, summed"] + fields(naive))
     log = REP / f"die_{name}_xc7.log"
     if log.exists():
         w = summarize(stat_block(log, "die_wrap"))
@@ -67,7 +67,7 @@ if len(whole) == 2:
     tot = {k: sum(DIES[n]["count"] * whole[n][k] for n in DIES) for k in router}
     rows.append(["mesh total (8 dies)", 8, "", "sum of whole-die results"] + fields(tot))
 naive_tot = {k: sum(DIES[n]["count"] * (router[k] + DIES[n]["neighbours"] * adapter[k]) for n in DIES) for k in router}
-rows.append(["mesh total (8 dies)", 8, "", "8 routers + 20 adapters, standalone (upper bound)"] + fields(naive_tot))
+rows.append(["mesh total (8 dies)", 8, "", "8 routers + 20 adapters, standalone, summed"] + fields(naive_tot))
 
 out = ROOT / "results" / "resources_per_die.csv"
 with out.open("w", newline="") as f:
