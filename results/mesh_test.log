@@ -1,0 +1,31 @@
+[TB] Directed: (0,0) -> (3,1)
+[TB] Directed: (1,0) -> (2,0)
+[TB] Directed: (2,1) -> (2,0)
+[TB] Directed: (3,1) -> (0,0)
+[TB] 4 of 4 packets delivered after 20 cycles
+[PASS] (0,0)->(3,1) delivered correctly
+[PASS] (1,0)->(2,0) and (2,1)->(2,0) both delivered to (2,0)
+[PASS] (3,1)->(0,0) delivered correctly
+[TB] Congestion: 8 chiplets x 8 packets, both VCs
+[TB] injection finished in 8 cycles
+[TB] 68 of 68 packets delivered after 20 cycles
+[PASS] node (0,0): received 9 packets (expected 9), payload XOR matches
+[PASS] node (0,1): received 8 packets (expected 8), payload XOR matches
+[PASS] node (1,0): received 8 packets (expected 8), payload XOR matches
+[PASS] node (1,1): received 8 packets (expected 8), payload XOR matches
+[PASS] node (2,0): received 10 packets (expected 10), payload XOR matches
+[PASS] node (2,1): received 8 packets (expected 8), payload XOR matches
+[PASS] node (3,0): received 8 packets (expected 8), payload XOR matches
+[PASS] node (3,1): received 9 packets (expected 9), payload XOR matches
+[PASS] node (0,0): no dropped injections
+[PASS] node (0,1): no dropped injections
+[PASS] node (1,0): no dropped injections
+[PASS] node (1,1): no dropped injections
+[PASS] node (2,0): no dropped injections
+[PASS] node (2,1): no dropped injections
+[PASS] node (3,0): no dropped injections
+[PASS] node (3,1): no dropped injections
+[PASS] no router overflow and no D2D link errors
+
+=== ALL TESTS PASSED (68 packets sent) ===
+tb_mesh_noc.sv:201: $finish called at 3565 (1s)

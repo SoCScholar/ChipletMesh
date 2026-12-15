@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker>
+  </defs>
+  <rect width="980" height="560" fill="#ffffff"/>
+  <text x="490" y="26" text-anchor="middle" font-size="17" font-weight="bold" fill="#0f172a">router_xy: one 5-port router (two pipeline stages)</text>
+
+  <!-- stage labels -->
+  <rect x="150" y="44" width="250" height="22" rx="4" fill="#e0f2fe"/><text x="275" y="60" text-anchor="middle" fill="#075985">cycle 1: write into input FIFO</text>
+  <rect x="410" y="44" width="400" height="22" rx="4" fill="#fef3c7"/><text x="610" y="60" text-anchor="middle" fill="#92400e">cycle 2: route + allocate (combinational), capture in output register</text>
+
+  <!-- inputs -->
+  <g fill="#f1f5f9" stroke="#334155">
+    <rect x="20" y="85" width="110" height="52" rx="5"/><rect x="20" y="165" width="110" height="52" rx="5"/>
+    <rect x="20" y="245" width="110" height="52" rx="5"/><rect x="20" y="325" width="110" height="52" rx="5"/>
+    <rect x="20" y="405" width="110" height="52" rx="5"/>
+  </g>
+  <g text-anchor="middle" fill="#0f172a">
+    <text x="75" y="107">in L</text><text x="75" y="125" font-size="11" fill="#475569">core</text>
+    <text x="75" y="187">in N</text><text x="75" y="205" font-size="11" fill="#475569">D2D adapter</text>
+    <text x="75" y="267">in S</text><text x="75" y="285" font-size="11" fill="#475569">D2D adapter</text>
+    <text x="75" y="347">in E</text><text x="75" y="365" font-size="11" fill="#475569">D2D adapter</text>
+    <text x="75" y="427">in W</text><text x="75" y="445" font-size="11" fill="#475569">D2D adapter</text>
+  </g>
+
+  <!-- VC FIFOs -->
+  <g stroke="#0369a1" fill="#e0f2fe">
+    <rect x="160" y="80" width="230" height="28" rx="3"/><rect x="160" y="112" width="230" height="28" rx="3"/>
+    <rect x="160" y="160" width="230" height="28" rx="3"/><rect x="160" y="192" width="230" height="28" rx="3"/>
+    <rect x="160" y="240" width="230" height="28" rx="3"/><rect x="160" y="272" width="230" height="28" rx="3"/>
+    <rect x="160" y="320" width="230" height="28" rx="3"/><rect x="160" y="352" width="230" height="28" rx="3"/>
+    <rect x="160" y="400" width="230" height="28" rx="3"/><rect x="160" y="432" width="230" height="28" rx="3"/>
+  </g>
+  <g font-size="11" fill="#075985">
+    <text x="168" y="98">VC0 FIFO: 4 x 147 b</text><text x="168" y="130">VC1 FIFO: 4 x 147 b</text>
+    <text x="168" y="178">VC0 FIFO: 4 x 147 b</text><text x="168" y="210">VC1 FIFO: 4 x 147 b</text>
+    <text x="168" y="258">VC0 FIFO: 4 x 147 b</text><text x="168" y="290">VC1 FIFO: 4 x 147 b</text>
+    <text x="168" y="338">VC0 FIFO: 4 x 147 b</text><text x="168" y="370">VC1 FIFO: 4 x 147 b</text>
+    <text x="168" y="418">VC0 FIFO: 4 x 147 b</text><text x="168" y="450">VC1 FIFO: 4 x 147 b</text>
+  </g>
+  <g stroke="#334155" stroke-width="1.5" marker-end="url(#a)">
+    <line x1="130" y1="111" x2="158" y2="111"/><line x1="130" y1="191" x2="158" y2="191"/>
+    <line x1="130" y1="271" x2="158" y2="271"/><line x1="130" y1="351" x2="158" y2="351"/>
+    <line x1="130" y1="431" x2="158" y2="431"/>
+  </g>
+  <text x="145" y="76" font-size="10" fill="#475569" text-anchor="middle">VC id picks FIFO</text>
+
+  <!-- route + allocator -->
+  <rect x="425" y="85" width="150" height="375" rx="6" fill="#fffbeb" stroke="#b45309"/>
+  <text x="500" y="108" text-anchor="middle" font-weight="bold" fill="#92400e">Route + allocate</text>
+  <g font-size="11.5" fill="#78350f">
+    <text x="435" y="135">1. head flit of each FIFO</text>
+    <text x="435" y="153">   (10 candidates)</text>
+    <text x="435" y="178">2. XY route: compare</text>
+    <text x="435" y="195">   dest with X,Y coord</text>
+    <text x="435" y="220">3. for output 0..4 in order:</text>
+    <text x="435" y="238">   scan inputs from rr_ptr,</text>
+    <text x="435" y="256">   VC0 then VC1; take the</text>
+    <text x="435" y="274">   first with: head routed</text>
+    <text x="435" y="292">   here, credit left, input</text>
+    <text x="435" y="310">   not already used</text>
+    <text x="435" y="335">4. mark input busy,</text>
+    <text x="435" y="353">   pop FIFO, return credit</text>
+  </g>
+  <rect x="435" y="375" width="130" height="70" rx="4" fill="#fee2e2" stroke="#b91c1c"/>
+  <text x="500" y="395" text-anchor="middle" fill="#7f1d1d" font-weight="bold" font-size="11.5">Serial chain</text>
+  <text x="500" y="412" text-anchor="middle" fill="#7f1d1d" font-size="10.5">in_busy flows from output 0</text>
+  <text x="500" y="426" text-anchor="middle" fill="#7f1d1d" font-size="10.5">to output 4: likely the</text>
+  <text x="500" y="440" text-anchor="middle" fill="#7f1d1d" font-size="10.5">critical path</text>
+
+  <!-- fifo -> allocator -->
+  <g stroke="#334155" stroke-width="1.5" marker-end="url(#a)" fill="none">
+    <path d="M390 126 H408 V250 H423"/><path d="M390 206 H408 V250"/><path d="M390 286 H408 V250"/>
+    <path d="M390 366 H408 V250"/><path d="M390 446 H408 V250"/>
+  </g>
+
+  <!-- output registers -->
+  <g fill="#dcfce7" stroke="#15803d">
+    <rect x="620" y="85" width="80" height="48" rx="4"/><rect x="620" y="165" width="80" height="48" rx="4"/>
+    <rect x="620" y="245" width="80" height="48" rx="4"/><rect x="620" y="325" width="80" height="48" rx="4"/>
+    <rect x="620" y="405" width="80" height="48" rx="4"/>
+  </g>
+  <g text-anchor="middle" font-size="11.5" fill="#14532d">
+    <text x="660" y="106">out reg</text><text x="660" y="122">port L</text>
+    <text x="660" y="186">out reg</text><text x="660" y="202">port N</text>
+    <text x="660" y="266">out reg</text><text x="660" y="282">port S</text>
+    <text x="660" y="346">out reg</text><text x="660" y="362">port E</text>
+    <text x="660" y="426">out reg</text><text x="660" y="442">port W</text>
+  </g>
+  <g stroke="#334155" stroke-width="1.5" marker-end="url(#a)">
+    <line x1="575" y1="109" x2="618" y2="109"/><line x1="575" y1="189" x2="618" y2="189"/>
+    <line x1="575" y1="269" x2="618" y2="269"/><line x1="575" y1="349" x2="618" y2="349"/>
+    <line x1="575" y1="429" x2="618" y2="429"/>
+  </g>
+  <text x="598" y="80" font-size="10" fill="#475569" text-anchor="middle">crossbar mux</text>
+  <g stroke="#334155" stroke-width="1.5" marker-end="url(#a)">
+    <line x1="700" y1="109" x2="760" y2="109"/><line x1="700" y1="189" x2="760" y2="189"/>
+    <line x1="700" y1="269" x2="760" y2="269"/><line x1="700" y1="349" x2="760" y2="349"/>
+    <line x1="700" y1="429" x2="760" y2="429"/>
+  </g>
+  <g fill="#f1f5f9" stroke="#334155">
+    <rect x="762" y="85" width="110" height="48" rx="5"/><rect x="762" y="165" width="110" height="48" rx="5"/>
+    <rect x="762" y="245" width="110" height="48" rx="5"/><rect x="762" y="325" width="110" height="48" rx="5"/>
+    <rect x="762" y="405" width="110" height="48" rx="5"/>
+  </g>
+  <g text-anchor="middle" fill="#0f172a">
+    <text x="817" y="114">out L</text><text x="817" y="194">out N</text><text x="817" y="274">out S</text>
+    <text x="817" y="354">out E</text><text x="817" y="434">out W</text>
+  </g>
+
+  <!-- credits -->
+  <g stroke="#b45309" stroke-width="1.5" fill="none" stroke-dasharray="5 3" marker-end="url(#g)">
+    <path d="M500 462 V500 H75 V460"/>
+  </g>
+  <text x="290" y="494" text-anchor="middle" font-size="11.5" fill="#92400e">credit to upstream: one per popped (port, VC), same cycle as the grant</text>
+  <g stroke="#b45309" stroke-width="1.5" fill="none" stroke-dasharray="5 3" marker-end="url(#g)">
+    <path d="M930 450 V525 H560 V462"/>
+  </g>
+  <rect x="885" y="85" width="85" height="365" rx="5" fill="#fff7ed" stroke="#b45309"/>
+  <text x="927" y="260" text-anchor="middle" font-size="11" fill="#92400e">credit</text>
+  <text x="927" y="276" text-anchor="middle" font-size="11" fill="#92400e">counters</text>
+  <text x="927" y="292" text-anchor="middle" font-size="10" fill="#92400e">5 ports x</text>
+  <text x="927" y="306" text-anchor="middle" font-size="10" fill="#92400e">2 VCs,</text>
+  <text x="927" y="320" text-anchor="middle" font-size="10" fill="#92400e">start at 4</text>
+  <text x="745" y="540" text-anchor="middle" font-size="11.5" fill="#92400e">credit from downstream: +1 per returned credit, -1 per flit sent on that VC</text>
+</svg>

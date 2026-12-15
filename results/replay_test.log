@@ -1,0 +1,24 @@
+[PASS] Phase 1: CRC errors (bit flips): all 100 flits delivered each way (B got 100, A got 100)
+[PASS] Phase 1: CRC errors (bit flips): A->B flits in order and intact (0 mismatches)
+[PASS] Phase 1: CRC errors (bit flips): B->A flits in order and intact (0 mismatches)
+[PASS] Phase 1: CRC errors (bit flips): no training overrun
+[PASS] Phase 1: CRC errors (bit flips): replay buffer never full
+[PASS] Phase 1: CRC errors (bit flips): replay happened (retransmitted words on wire)
+[PASS] Phase 1: CRC errors flagged on both sides
+[PASS] Phase 1: no unrecovered sequence error
+[PASS] Phase 1: link_err clear (CRC errors were recovered)
+
+[TB] ---- Phase 2: dropped word ----
+[TB] words on wire: A->B 102, B->A 100 (flits per direction 100)
+[PASS] Phase 2: dropped word: all 100 flits delivered each way (B got 100, A got 100)
+[PASS] Phase 2: dropped word: A->B flits in order and intact (0 mismatches)
+[PASS] Phase 2: dropped word: B->A flits in order and intact (0 mismatches)
+[PASS] Phase 2: dropped word: no training overrun
+[PASS] Phase 2: dropped word: replay buffer never full
+[PASS] Phase 2: dropped word: replay happened (retransmitted words on wire)
+[PASS] Phase 2: sequence gap flagged on B
+[PASS] Phase 2: no CRC errors
+[PASS] Phase 2: link_err set (unrecovered sequence error)
+
+=== D2D REPLAY TESTS PASSED ===
+tb_d2d_replay.sv:273: $finish called at 9675 (1s)

@@ -1,0 +1,6 @@
+Tools used for every result in this repository
+  Icarus Verilog 13.0 (stable)       iverilog -g2012
+  Verilator 5.054 2026-11-01          --binary --timing (simulation), --lint-only -Wall (lint)
+  Yosys 0.71+                          synth_xilinx -family xc7, synth_ecp5, synth -flatten + abc -lut 6
+  gcc 13.3, Python 3 (C model, sweeps, figures)
+Not run (no network access to the sources): nextpnr, OpenROAD, Vivado, yosys-slang, sv2v.
