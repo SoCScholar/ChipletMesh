@@ -7,6 +7,9 @@
 //   - Wide bonded-lane datapath: one PHY_W-bit word per clock
 //   - Framing per flit: {crc8, seq, flit}, CRC-8 (poly 0x07) over {flit, seq}
 //   - Replay buffer with ACK/NACK, go-back-N retry on CRC or sequence error
+//   - Retry timeout: if no ACK arrives for RTO_CYCLES, TX goes back to the
+//     oldest unacknowledged flit (recovers a flit or a NACK lost outright)
+//   - 4-bit CRC on the ACK/NACK control word
 //   - VC-tagged credit return over the link (see below)
 //   - Simple link-training FSM (RESET -> TRAIN -> ACTIVE)
 //
@@ -25,23 +28,41 @@
 //   error is a CRC failure or a genuine gap. A NACK rewinds TX to that
 //   sequence number. Duplicates from a rewind are dropped silently.
 //   The ACK/NACK control word travels on phy_ctl_tx/phy_ctl_rx, one
-//   registered word per direction per cycle.
+//   registered word per direction per cycle. It carries a 4-bit CRC; a word
+//   that fails the check is ignored (counted in ctl_error_sticky). Because
+//   ACKs are cumulative, a lost ACK is repaired by the next one.
+//   A flit that arrives again (an already accepted sequence number) is dropped
+//   but re-ACKed with the latest accepted sequence number, so a lost ACK can
+//   never leave TX waiting forever.
+//   Retry timeout: while flits are unacknowledged and no ACK or NACK has made
+//   progress for RTO_CYCLES clocks, TX rewinds to the oldest unacknowledged
+//   flit. This recovers a flit lost outright (nothing after it to reveal a
+//   gap) and a NACK lost in transit.
 //
 // Status flags:
 //   crc_error_sticky    a received flit failed its CRC (recovered by replay)
-//   seq_error_sticky    a gap appeared with no NACK outstanding (unrecovered)
+//   seq_error_sticky    a gap appeared with no NACK outstanding (history: it may have been repaired since)
+//   seq_gap_open        a gap is open now, not yet repaired by replay (level; this is what link_err uses)
+//   seq_recovered_sticky a gap was seen and later repaired
+//   cred_error_sticky   a credit word failed its parity (unrecovered: the credit is lost)
 //   tx_overrun_sticky   a flit was offered before the link was ACTIVE
 //   replay_full_sticky  a flit was offered while the replay buffer was full
+//   ctl_error_sticky    a control word failed its CRC (recovered, ignored)
+//   timeout_sticky      the retry timer fired at least once (recovered)
 //
 // NOT modeled (extension points):
 //   - Real SerDes/PHY electricals, lane repair/remapping, retimers
-//   - Error protection on the ACK/NACK control word (assumed reliable)
-//   - Retry timeout: a flit lost outright (not corrupted) is not recovered
+//   - Correction of a corrupted credit word (it is detected by parity, dropped and flagged;
+//     the credit it carried is lost, so the error is reported as unrecovered)
 //   - Sideband channel, low-latency/streaming mode negotiation
 //==============================================================================
 import pkg_noc_defs::*;
 
-module ucie_d2d_adapter (
+module ucie_d2d_adapter #(
+  // Cycles without ACK progress before TX goes back to the oldest unacked flit.
+  // Must exceed the link round trip (2 * extra delay + about 8).
+  parameter int RTO_CYCLES = 64
+) (
   input  logic clk,
   input  logic rst_n,
 
@@ -59,19 +80,24 @@ module ucie_d2d_adapter (
   output logic [PHY_W-1:0]    phy_tx_data,
   input  logic                phy_rx_valid,
   input  logic [PHY_W-1:0]    phy_rx_data,
-  output logic [VC_NUM-1:0]   phy_cred_tx,      // credits sent to the peer
-  input  logic [VC_NUM-1:0]   phy_cred_rx,      // credits received from the peer
+  output logic [CRED_PHY_W-1:0] phy_cred_tx,    // {parity, credits} sent to the peer
+  input  logic [CRED_PHY_W-1:0] phy_cred_rx,    // {parity, credits} received from the peer
 
   // -------- PHY: reverse-direction ACK/NACK control word --------
-  output logic [CTL_W-1:0]    phy_ctl_tx,       // {valid, nack, seq} to the peer
-  input  logic [CTL_W-1:0]    phy_ctl_rx,       // {valid, nack, seq} from the peer
+  output logic [CTL_W-1:0]    phy_ctl_tx,       // {crc4, valid, nack, seq} to the peer
+  input  logic [CTL_W-1:0]    phy_ctl_rx,       // {crc4, valid, nack, seq} from the peer
 
   // -------- Status (sticky, cleared only by reset) --------
   output logic                link_active,
   output logic                crc_error_sticky,
   output logic                seq_error_sticky,
   output logic                tx_overrun_sticky, // flit offered while link not active
-  output logic                replay_full_sticky // flit offered while replay buffer full
+  output logic                replay_full_sticky, // flit offered while replay buffer full
+  output logic                ctl_error_sticky,  // control word failed its CRC (recovered)
+  output logic                timeout_sticky,    // retry timer fired (recovered)
+  output logic                seq_gap_open,      // a sequence gap has been seen and not yet repaired (level)
+  output logic                seq_recovered_sticky, // a sequence gap was seen and later repaired by replay
+  output logic                cred_error_sticky  // credit word failed its parity (word dropped, credit lost)
 );
 
   localparam int IDX_W = $clog2(REPLAY_DEPTH);
@@ -90,6 +116,21 @@ module ucie_d2d_adapter (
         if (fb) crc = crc ^ 8'h07;
       end
       crc8 = crc;
+    end
+  endfunction
+
+  // CRC-4, poly x^4 + x + 1 (0x3), MSB-first, over the control word body
+  function automatic logic [CTL_CRC_W-1:0] crc4(input logic [CTL_BODY_W-1:0] d);
+    logic [CTL_CRC_W-1:0] crc;
+    logic                 fb;
+    begin
+      crc = '0;
+      for (int i = CTL_BODY_W-1; i >= 0; i--) begin
+        fb  = crc[CTL_CRC_W-1] ^ d[i];
+        crc = {crc[CTL_CRC_W-2:0], 1'b0};
+        if (fb) crc = crc ^ 4'h3;
+      end
+      crc4 = crc;
     end
   endfunction
 
@@ -122,8 +163,12 @@ module ucie_d2d_adapter (
   // -----------------------------------------------------------------
   // Credits: pass-through between router and PHY
   // -----------------------------------------------------------------
-  assign core_in_credit = phy_cred_rx;   // peer freed slots -> our router output credits
-  assign phy_cred_tx    = core_out_credit; // our router input freed slots -> peer
+  // A credit word is {parity, one pulse per VC}; parity is the even parity of the pulses. A word that fails
+  // the check is dropped (passing a wrong credit could overflow the peer's buffer; dropping loses one).
+  logic cred_ok;
+  assign cred_ok        = (^phy_cred_rx[VC_NUM-1:0]) == phy_cred_rx[VC_NUM];
+  assign core_in_credit = cred_ok ? phy_cred_rx[VC_NUM-1:0] : '0;   // peer freed slots -> our router output credits
+  assign phy_cred_tx    = {^core_out_credit, core_out_credit};       // our router input freed slots -> peer
 
   // -----------------------------------------------------------------
   // TX path: replay buffer and go-back-N transmit pointer
@@ -165,9 +210,16 @@ module ucie_d2d_adapter (
   logic             ack_apply, nack_apply;
   logic [SEQ_W-1:0] ack_next, tx_off, tx_after_ack, tx_next, wr_next;
 
-  assign ctl_ok    = phy_ctl_rx[CTL_W-1] && link_active;
-  assign ctl_nack  = phy_ctl_rx[CTL_W-2];
-  assign ctl_seq   = phy_ctl_rx[SEQ_W-1:0];
+  logic [CTL_BODY_W-1:0] ctl_body;
+  logic [CTL_CRC_W-1:0]  ctl_crc;
+  logic                  ctl_crc_bad;
+  assign ctl_body    = phy_ctl_rx[CTL_BODY_W-1:0];
+  assign ctl_crc     = phy_ctl_rx[CTL_W-1:CTL_BODY_W];
+  assign ctl_crc_bad = (crc4(ctl_body) != ctl_crc);   // an idle (all-zero) word passes
+  // A control word counts only if it passes its CRC and is marked valid.
+  assign ctl_ok    = ctl_body[CTL_BODY_W-1] && !ctl_crc_bad && link_active;
+  assign ctl_nack  = ctl_body[CTL_BODY_W-2];
+  assign ctl_seq   = ctl_body[SEQ_W-1:0];
 
   assign ack_delta  = ctl_seq + SEQ_W'(1) - ack_seq;
   assign nack_off   = ctl_seq - ack_seq;
@@ -177,6 +229,27 @@ module ucie_d2d_adapter (
   // A NACK rewinds TX only if the sequence number is still in the buffer.
   assign nack_apply = ctl_ok &&  ctl_nack && (nack_off < outstanding);
 
+  // Retry timer: counts clocks while flits are unacknowledged and neither an
+  // ACK nor a NACK made progress. At the limit TX goes back to the oldest
+  // unacknowledged flit.
+  localparam int RTO_W = $clog2(RTO_CYCLES + 1);
+  logic [RTO_W-1:0] rto_cnt;
+  logic             rto_fire;
+  assign rto_fire = link_active && (outstanding != '0) && (rto_cnt == RTO_W'(RTO_CYCLES - 1));
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      rto_cnt        <= '0;
+      timeout_sticky <= 1'b0;
+    end else begin
+      if (!link_active || (outstanding == '0) || ack_apply || nack_apply || rto_fire)
+        rto_cnt <= '0;
+      else
+        rto_cnt <= rto_cnt + 1'b1;
+      if (rto_fire) timeout_sticky <= 1'b1;
+    end
+  end
+
   always_comb begin
     ack_next     = ack_apply ? (ctl_seq + SEQ_W'(1)) : ack_seq;
     tx_off       = tx_seq - ack_seq;
@@ -185,6 +258,8 @@ module ucie_d2d_adapter (
     tx_after_ack = (ack_apply && (tx_off < ack_delta)) ? ack_next : tx_seq;
     if (nack_apply)
       tx_next = ctl_seq;                       // go back N
+    else if (rto_fire)
+      tx_next = ack_next;                      // timeout: back to the oldest unacked flit
     else if (tx_send)
       tx_next = tx_after_ack + SEQ_W'(1);
     else
@@ -218,11 +293,12 @@ module ucie_d2d_adapter (
   logic [CRC_W-1:0]     rx_crc;
   logic                 rx_fire;       // a word is received on an active link
   logic                 rx_crc_bad;
-  logic                 rx_is_exp, rx_is_gap;
+  logic                 rx_is_exp, rx_is_gap, rx_dup;
   logic                 rx_accept;     // deliver to the router
   logic                 rx_send_nack, rx_seq_err;
   logic                 rx_pending;    // a NACK is outstanding (replay in progress)
   logic                 rx_pending_next;
+  logic [CTL_BODY_W-1:0] ctl_body_tx;
   logic [CTL_W-1:0]     ctl_word;
 
   assign rx_flit_bits = phy_rx_data[FLIT_BITS-1:0];
@@ -234,6 +310,7 @@ module ucie_d2d_adapter (
   assign rx_is_exp    = (rx_dist == '0);
   assign rx_is_gap    = (rx_dist != '0) && (rx_dist < SEQ_W'(1 << (SEQ_W-1)));
 
+  assign rx_dup       = rx_fire && !rx_crc_bad && !rx_is_exp && !rx_is_gap;   // already accepted
   assign rx_accept    = rx_fire && !rx_crc_bad && rx_is_exp;
   // NACK on any CRC failure, or on a gap when no replay is already in progress.
   // A gap while a replay is in progress is just the tail of the same error.
@@ -248,10 +325,13 @@ module ucie_d2d_adapter (
   end
 
   // Control word registered toward the peer (one per cycle at most)
+  // A duplicate is dropped but re-ACKed (cumulative, latest accepted number).
   always_comb begin
-    if (rx_send_nack)     ctl_word = {1'b1, 1'b1, rx_seq_exp};
-    else if (rx_accept)   ctl_word = {1'b1, 1'b0, rx_seq};
-    else                  ctl_word = '0;
+    if (rx_send_nack)     ctl_body_tx = {1'b1, 1'b1, rx_seq_exp};
+    else if (rx_accept)   ctl_body_tx = {1'b1, 1'b0, rx_seq};
+    else if (rx_dup)      ctl_body_tx = {1'b1, 1'b0, SEQ_W'(rx_seq_exp - SEQ_W'(1))};
+    else                  ctl_body_tx = '0;
+    ctl_word = {crc4(ctl_body_tx), ctl_body_tx};
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -260,6 +340,10 @@ module ucie_d2d_adapter (
       rx_pending       <= 1'b0;
       crc_error_sticky <= 1'b0;
       seq_error_sticky <= 1'b0;
+      ctl_error_sticky <= 1'b0;
+      cred_error_sticky <= 1'b0;
+      seq_gap_open     <= 1'b0;
+      seq_recovered_sticky <= 1'b0;
       core_out_valid   <= 1'b0;
       core_out_flit    <= '0;
       phy_ctl_tx       <= '0;
@@ -273,6 +357,11 @@ module ucie_d2d_adapter (
       end
       if (rx_fire && rx_crc_bad) crc_error_sticky <= 1'b1;
       if (rx_seq_err)            seq_error_sticky <= 1'b1;
+      if (rx_seq_err)            seq_gap_open     <= 1'b1;
+      else if (rx_accept)        seq_gap_open     <= 1'b0;
+      if (rx_accept && seq_gap_open) seq_recovered_sticky <= 1'b1;
+      if (!cred_ok)              cred_error_sticky <= 1'b1;
+      if (link_active && ctl_crc_bad) ctl_error_sticky <= 1'b1;
     end
   end
 
