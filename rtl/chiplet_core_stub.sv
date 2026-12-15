@@ -71,7 +71,7 @@ module chiplet_core_stub #(
       loc_out_flit  <= '0;
       tx_dropped    <= '0;
       for (int v = 0; v < VC_NUM; v++)
-        tx_cred[v] <= CREDIT_W'(VC_DEPTH);
+        tx_cred[v] <= CREDIT_W'(VC_DEPTH_LOCAL);
     end else begin
       loc_out_valid <= fire;
       loc_out_flit  <= tx_flit;
