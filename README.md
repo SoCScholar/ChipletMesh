@@ -393,12 +393,4 @@ This is a **UCIe-style** design for research and teaching. It is **not** UCIe-co
 
 See [`CITATION.cff`](CITATION.cff); GitHub shows a "Cite this repository" button for it.
 
-## License
-
-No license has been chosen yet, so by default all rights are reserved. Choose one before relying on
-this code (for hardware, for example Solderpad 2.1, CERN-OHL-P-2.0 or Apache-2.0) after checking
-with Hochschule München, and add a `LICENSE` file.
-
-## Authors
-
-Himal Subedi and Stefan Wallentowitz, Hochschule München University of Applied Sciences.
+  
