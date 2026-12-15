@@ -2,7 +2,7 @@
 #   vivado -mode batch -source synth/run_vivado.tcl            (run from the repository root)
 # Results: synth/reports/<module>_utilization.rpt and <module>_timing.rpt
 #
-# Why not the whole mesh: in mesh_2x4_top the core stubs are driven by debug
+# Why not the whole mesh: in mesh_top the core stubs are driven by debug
 # arrays that only the testbench writes. Synthesis sees them as constant and
 # removes the traffic sources, so a whole-mesh number would be meaningless.
 # Synthesize the router and the adapter, then multiply (8 routers, 20 adapters).

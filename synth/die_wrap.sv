@@ -2,7 +2,7 @@
 // die_wrap.sv  (synthesis only, not used in simulation)
 // One chiplet die as the network sees it: one router plus one D2D adapter per
 // existing neighbour. A direction without a neighbour is tied off exactly as
-// mesh_2x4_top.sv does it, so the synthesis tool can remove the logic that can
+// mesh_top.sv does it, so the synthesis tool can remove the logic that can
 // never be used. The core stub is NOT included (it is test-bench traffic).
 //
 // Port ids follow pkg_noc_defs: L=0, N=1, S=2, E=3, W=4.
