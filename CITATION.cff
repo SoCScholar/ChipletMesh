@@ -5,10 +5,6 @@ type: software
 authors:
   - family-names: Subedi
     given-names: Himal
-    affiliation: "Hochschule München University of Applied Sciences"
-  - family-names: Wallentowitz
-    given-names: Stefan
-    affiliation: "Hochschule München University of Applied Sciences"
 repository-code: "https://github.com/SoCScholar/ChipletMesh"
 # license: add after choosing one (no license chosen yet)
 version: 0.1.0
