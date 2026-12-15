@@ -1,6 +1,6 @@
 //==============================================================================
 // tb_mesh_noc.sv
-// Testbench for the 2x4 mesh NoC.
+// Testbench for the mesh NoC (4x2 by default; also run at 4x4 with -DMESH_Y_DEF=4, see make test-4x4).
 //
 //  Phase 0: reset, wait for D2D link training (256 cycles in the model).
 //  Phase 1: directed packets (corner-to-corner, adjacent, vertical, reverse
@@ -11,6 +11,15 @@
 //  Phase 3: drain, then check every destination's packet count and payload
 //           XOR against what was sent, and check that no overflow or link
 //           error flag was raised.
+//
+//  Per-packet scoreboard (all phases): every injected packet is recorded with
+//  its destination, source, VC and full 128-bit payload. A monitor on the
+//  local ejection port of every router matches each delivered flit to exactly
+//  one recorded packet. It reports a packet that was lost, delivered twice,
+//  delivered to the wrong node, or delivered with a changed header or payload.
+//  This replaces reliance on the payload XOR alone, which two cancelling
+//  errors could fool. Plusarg +inject_fault corrupts one expectation on
+//  purpose; the run must then FAIL (make sim-neg checks this).
 //==============================================================================
 import pkg_noc_defs::*;
 
@@ -22,7 +31,7 @@ module tb_mesh_noc;
 
   always #5 clk = ~clk;   // 10 time units per cycle
 
-  mesh_2x4_top dut (.clk(clk), .rst_n(rst_n), .mesh_err(mesh_err));
+  mesh_top dut (.clk(clk), .rst_n(rst_n), .mesh_err(mesh_err));
 
   int errors = 0;
   int sent   = 0;
@@ -31,6 +40,54 @@ module tb_mesh_noc;
   // Expected deliveries per destination (accumulated as packets are sent)
   int                   exp_cnt [MESH_X][MESH_Y];
   logic [PAYLOAD_W-1:0] exp_xor [MESH_X][MESH_Y];
+
+  // ---------------------------------------------------------------
+  // Per-packet scoreboard
+  // ---------------------------------------------------------------
+  localparam int SB_MAX = 8*NUM_CHIPLETS + 8;
+  int                   sb_n = 0;
+  int                   sb_dx [SB_MAX];
+  int                   sb_dy [SB_MAX];
+  int                   sb_sx [SB_MAX];
+  int                   sb_sy [SB_MAX];
+  int                   sb_vc [SB_MAX];
+  logic [PAYLOAD_W-1:0] sb_pay [SB_MAX];
+  bit                   sb_seen [SB_MAX];
+  int sb_matched = 0, sb_unexpected = 0, sb_duplicate = 0, sb_misrouted = 0, sb_hdr_bad = 0;
+  bit inject_fault = 1'b0;
+
+  flit_t mon_flit;                 // scalar copy: Icarus cannot select a field of an array element
+  logic [FLIT_BITS-1:0] mon_bits;
+  always @(posedge clk) begin
+    for (int x = 0; x < MESH_X; x++)
+      for (int y = 0; y < MESH_Y; y++)
+        if (rst_n && dut.r_out_valid[x][y][PORT_L]) begin : mon
+          int hit, hit_seen, i;
+          mon_bits = dut.r_out_flit[x][y][PORT_L*FLIT_BITS +: FLIT_BITS];
+          mon_flit = flit_t'(mon_bits);
+          hit = -1; hit_seen = -1;
+          for (i = 0; i < sb_n; i++)
+            if (sb_pay[i] == mon_flit.payload) begin
+              if (!sb_seen[i] && hit < 0) hit = i;
+              if (sb_seen[i]) hit_seen = i;
+            end
+          if (hit < 0) begin
+            if (hit_seen >= 0) begin sb_duplicate++;  $display("[SB] duplicate delivery at (%0d,%0d)", x, y); end
+            else               begin sb_unexpected++; $display("[SB] unexpected packet at (%0d,%0d), payload %h", x, y, mon_flit.payload); end
+          end else begin
+            sb_seen[hit] = 1'b1;
+            if (sb_dx[hit] != x || sb_dy[hit] != y) begin
+              sb_misrouted++;
+              $display("[SB] packet %0d delivered to (%0d,%0d), expected (%0d,%0d)", hit, x, y, sb_dx[hit], sb_dy[hit]);
+            end else if (int'(mon_flit.src_x) != sb_sx[hit] || int'(mon_flit.src_y) != sb_sy[hit] ||
+                         int'(mon_flit.vc_id) != sb_vc[hit] || mon_flit.ftype != FLIT_SINGLE) begin
+              sb_hdr_bad++;
+              $display("[SB] packet %0d has a wrong header at (%0d,%0d)", hit, x, y);
+            end else
+              sb_matched++;
+          end
+        end
+  end
 
   // ---------------------------------------------------------------
   // Inject one flit from (sx,sy) on VC vc, waiting for a credit.
@@ -47,6 +104,11 @@ module tb_mesh_noc;
       dut.dbg_vc[sx][sy]      = VC_W'(vc);
       dut.dbg_payload[sx][sy] = data;
       dut.dbg_send[sx][sy]    = 1'b1;
+      // record the expectation before the packet can arrive
+      sb_dx[sb_n] = dx;  sb_dy[sb_n] = dy;  sb_sx[sb_n] = sx;  sb_sy[sb_n] = sy;
+      sb_vc[sb_n] = vc;  sb_pay[sb_n] = data;  sb_seen[sb_n] = 1'b0;
+      if (inject_fault && sb_n == 10) sb_pay[sb_n][5] = ~sb_pay[sb_n][5];   // deliberate mismatch
+      sb_n++;
       @(negedge clk);
       dut.dbg_send[sx][sy]    = 1'b0;
       exp_cnt[dx][dy]++;
@@ -118,6 +180,10 @@ module tb_mesh_noc;
 
   initial begin
     // -------- init --------
+    if ($test$plusargs("inject_fault")) begin
+      inject_fault = 1'b1;
+      $display("[TB] +inject_fault: one scoreboard expectation is corrupted on purpose");
+    end
     for (int x = 0; x < MESH_X; x++)
       for (int y = 0; y < MESH_Y; y++) begin
         dut.dbg_send[x][y]    = 1'b0;
@@ -137,34 +203,34 @@ module tb_mesh_noc;
     @(negedge clk);                   // drive DUT inputs on negedge only (avoids a posedge race)
 
     // -------- Phase 1: directed --------
-    $display("[TB] Directed: (0,0) -> (3,1)");
-    send_flit(0, 0, 3, 1, 0, 128'hDEAD_BEEF_0000_0000_0000_0000_0000_0001);
+    $display("[TB] Directed: (0,0) -> (%0d,%0d)", MESH_X-1, MESH_Y-1);
+    send_flit(0, 0, MESH_X-1, MESH_Y-1, 0, 128'hDEAD_BEEF_0000_0000_0000_0000_0000_0001);
     $display("[TB] Directed: (1,0) -> (2,0)");
     send_flit(1, 0, 2, 0, 0, 128'hCAFE_F00D_0000_0000_0000_0000_0000_0002);
-    $display("[TB] Directed: (2,1) -> (2,0)");
-    send_flit(2, 1, 2, 0, 0, 128'hFACE_B00C_0000_0000_0000_0000_0000_0003);
-    $display("[TB] Directed: (3,1) -> (0,0)");
-    send_flit(3, 1, 0, 0, 0, 128'h1234_5678_0000_0000_0000_0000_0000_0004);
+    $display("[TB] Directed: (2,%0d) -> (2,0)", MESH_Y-1);
+    send_flit(2, MESH_Y-1, 2, 0, 0, 128'hFACE_B00C_0000_0000_0000_0000_0000_0003);
+    $display("[TB] Directed: (%0d,%0d) -> (0,0)", MESH_X-1, MESH_Y-1);
+    send_flit(MESH_X-1, MESH_Y-1, 0, 0, 0, 128'h1234_5678_0000_0000_0000_0000_0000_0004);
 
     wait_delivered(4, 2000);          // 4 directed packets
 
     // Scalar copies: Icarus cannot select a struct field of an array element
-    last_31 = dut.dbg_last_rx[3][1];
+    last_31 = dut.dbg_last_rx[MESH_X-1][MESH_Y-1];
     last_00 = dut.dbg_last_rx[0][0];
 
-    check(dut.dbg_rx_cnt[3][1] == 32'd1 &&
+    check(dut.dbg_rx_cnt[MESH_X-1][MESH_Y-1] == 32'd1 &&
           last_31.payload == 128'hDEAD_BEEF_0000_0000_0000_0000_0000_0001,
-          "(0,0)->(3,1) delivered correctly");
+          "(0,0)->far corner delivered correctly");
     check(dut.dbg_rx_cnt[2][0] == 32'd2 &&
           dut.dbg_rx_xor[2][0] == (128'hCAFE_F00D_0000_0000_0000_0000_0000_0002 ^
                                    128'hFACE_B00C_0000_0000_0000_0000_0000_0003),
-          "(1,0)->(2,0) and (2,1)->(2,0) both delivered to (2,0)");
+          "(1,0)->(2,0) and (2,far row)->(2,0) both delivered to (2,0)");
     check(dut.dbg_rx_cnt[0][0] == 32'd1 &&
           last_00.payload == 128'h1234_5678_0000_0000_0000_0000_0000_0004,
-          "(3,1)->(0,0) delivered correctly");
+          "far corner->(0,0) delivered correctly");
 
     // -------- Phase 2: congestion --------
-    $display("[TB] Congestion: 8 chiplets x 8 packets, both VCs");
+    $display("[TB] Congestion: %0d chiplets x 8 packets, both VCs", NUM_CHIPLETS);
     begin : cong
       time t0, t1;
       t0 = $time;
@@ -192,6 +258,20 @@ module tb_mesh_noc;
               $sformatf("node (%0d,%0d): no dropped injections", x, y));
 
     check(mesh_err == 1'b0, "no router overflow and no D2D link errors");
+    check(dut.link_rto == '0 && dut.link_ctl_err == '0,
+          "no retry timeout and no control-word error on healthy links (no spurious retries)");
+
+    // -------- per-packet scoreboard --------
+    begin : sb_final
+      int unseen;
+      unseen = 0;
+      for (int i = 0; i < sb_n; i++) if (!sb_seen[i]) unseen++;
+      check(sb_matched == sb_n && unseen == 0,
+            $sformatf("scoreboard: all %0d packets matched one-to-one (%0d matched, %0d never delivered)", sb_n, sb_matched, unseen));
+      check(sb_unexpected == 0 && sb_duplicate == 0 && sb_misrouted == 0 && sb_hdr_bad == 0,
+            $sformatf("scoreboard: %0d unexpected, %0d duplicate, %0d misrouted, %0d wrong-header packets",
+                      sb_unexpected, sb_duplicate, sb_misrouted, sb_hdr_bad));
+    end
 
     if (errors == 0)
       $display("\n=== ALL TESTS PASSED (%0d packets sent) ===", sent);
@@ -203,7 +283,7 @@ module tb_mesh_noc;
 
   // safety timeout
   initial begin
-    #200000;
+    #2000000;
     $display("[TB] TIMEOUT");
     $finish;
   end
